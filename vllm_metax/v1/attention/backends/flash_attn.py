@@ -228,6 +228,7 @@ class FlashAttentionMetadata:
     prefill_query_start_loc: torch.Tensor
     prefill_max_seq_len: int
     prefill_seq_lens: torch.Tensor
+    prefill_seq_lens_cpu: torch.Tensor
     prefill_block_table: torch.Tensor
     # \------------------------- Metax Modification -------------------------/
 
@@ -444,6 +445,7 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
                 - common_attn_metadata.query_start_loc[num_decodes]
             )
             prefill_seq_lens = common_attn_metadata.seq_lens[num_decodes:num_reqs]
+            prefill_seq_lens_cpu = common_attn_metadata.seq_lens_cpu[num_decodes:num_reqs]
             prefill_block_table_tensor = common_attn_metadata.block_table_tensor[
                 num_decodes:num_reqs
             ]
@@ -451,6 +453,7 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
             prefill_max_seq_len = 0
             prefill_query_start_loc = None
             prefill_seq_lens = None
+            prefill_seq_lens_cpu = None
             prefill_block_table_tensor = None
         # \------------------------- Metax Modification -------------------------/
 
@@ -585,6 +588,7 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
             prefill_query_start_loc=prefill_query_start_loc,
             prefill_max_seq_len=prefill_max_seq_len,
             prefill_seq_lens=prefill_seq_lens,
+            prefill_seq_lens_cpu=prefill_seq_lens_cpu,
             prefill_block_table=prefill_block_table_tensor,
             # \------------------------- Metax Modification -------------------------/
             block_table=block_table_tensor,
@@ -800,7 +804,7 @@ class FlashAttentionImpl(AttentionImpl):
                 num_decode_tokens = attn_metadata.num_decode_tokens
                 if attn_metadata.num_prefills > 0:
                     cu_prefix_kv_lens = torch.tensor(
-                        [0] + attn_metadata.prefill_seq_lens.tolist(),
+                        [0] + attn_metadata.prefill_seq_lens_cpu.tolist(),
                         device=attn_metadata.prefill_seq_lens.device,
                         dtype=torch.int32,
                     ).cumsum(dim=0, dtype=torch.int32)
