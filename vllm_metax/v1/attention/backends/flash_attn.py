@@ -228,7 +228,7 @@ class FlashAttentionMetadata:
     prefill_query_start_loc: torch.Tensor
     prefill_max_seq_len: int
     prefill_seq_lens: torch.Tensor
-    prefill_seq_lens_cpu: torch.Tensor
+    cu_prefix_kv_lens: torch.Tensor
     prefill_block_table: torch.Tensor
     # \------------------------- Metax Modification -------------------------/
 
@@ -445,7 +445,9 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
                 - common_attn_metadata.query_start_loc[num_decodes]
             )
             prefill_seq_lens = common_attn_metadata.seq_lens[num_decodes:num_reqs]
-            prefill_seq_lens_cpu = common_attn_metadata.seq_lens_cpu[num_decodes:num_reqs]
+            zero = torch.zeros(1, dtype=torch.int32, device=self.device)
+            prefill_seq_lens_int32 = prefill_seq_lens.to(torch.int32)            
+            cu_prefix_kv_lens = torch.cat([zero, prefill_seq_lens_int32]).cumsum(dim=0)
             prefill_block_table_tensor = common_attn_metadata.block_table_tensor[
                 num_decodes:num_reqs
             ]
@@ -453,7 +455,7 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
             prefill_max_seq_len = 0
             prefill_query_start_loc = None
             prefill_seq_lens = None
-            prefill_seq_lens_cpu = None
+            cu_prefix_kv_lens = None
             prefill_block_table_tensor = None
         # \------------------------- Metax Modification -------------------------/
 
@@ -588,7 +590,7 @@ class FlashAttentionMetadataBuilder(AttentionMetadataBuilder[FlashAttentionMetad
             prefill_query_start_loc=prefill_query_start_loc,
             prefill_max_seq_len=prefill_max_seq_len,
             prefill_seq_lens=prefill_seq_lens,
-            prefill_seq_lens_cpu=prefill_seq_lens_cpu,
+            cu_prefix_kv_lens=cu_prefix_kv_lens,
             prefill_block_table=prefill_block_table_tensor,
             # \------------------------- Metax Modification -------------------------/
             block_table=block_table_tensor,
@@ -803,11 +805,6 @@ class FlashAttentionImpl(AttentionImpl):
                 # For handling prefill decode split
                 num_decode_tokens = attn_metadata.num_decode_tokens
                 if attn_metadata.num_prefills > 0:
-                    cu_prefix_kv_lens = torch.tensor(
-                        [0] + attn_metadata.prefill_seq_lens_cpu.tolist(),
-                        device=attn_metadata.prefill_seq_lens.device,
-                        dtype=torch.int32,
-                    ).cumsum(dim=0, dtype=torch.int32)
                     output[num_decode_tokens:num_actual_tokens] = (
                         flash_attn_varlen_func(
                             q=query[num_decode_tokens:num_actual_tokens],
@@ -815,7 +812,7 @@ class FlashAttentionImpl(AttentionImpl):
                             v=value_cache,
                             block_table=attn_metadata.prefill_block_table,
                             cu_seqlens_q=attn_metadata.prefill_query_start_loc,
-                            cu_seqlens_k=cu_prefix_kv_lens,
+                            cu_seqlens_k=attn_metadata.cu_prefix_kv_lens,
                             max_seqlen_q=attn_metadata.max_query_len,
                             max_seqlen_k=attn_metadata.prefill_max_seq_len,
                             softmax_scale=self.scale,
